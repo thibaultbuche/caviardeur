@@ -1,0 +1,51 @@
+name: Construire Caviardeur
+
+# Lancement manuel : onglet « Actions » > « Construire Caviardeur » > « Run workflow ».
+# Résultats : installateur Windows + applications Mac (Apple Silicon et Intel), à télécharger en bas de la page du run.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements-build.txt
+      - run: python -m spacy download fr_core_news_md
+      - run: pyinstaller caviardeur.spec --noconfirm
+      - run: choco install innosetup -y --no-progress
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installateur.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Caviardeur-Windows
+          path: installateur/Installer-Caviardeur.exe
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15,       nom: Apple-Silicon }
+          - { runner: macos-15-intel, nom: Intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements-build.txt
+      - run: python -m spacy download fr_core_news_md
+      - run: pyinstaller caviardeur.spec --noconfirm
+      - run: codesign --force --deep --sign - dist/Caviardeur.app
+      - run: hdiutil create -volname "Caviardeur" -srcfolder dist/Caviardeur.app -ov -format UDZO "Caviardeur-Mac-${{ matrix.nom }}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Caviardeur-Mac-${{ matrix.nom }}
+          path: Caviardeur-Mac-${{ matrix.nom }}.dmg
