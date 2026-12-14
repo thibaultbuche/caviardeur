@@ -1,0 +1,62 @@
+CAVIARDEUR — application de bureau (Windows et Mac)
+====================================================
+
+Contenu
+-------
+app.py, caviardeur.py, caviardeur_web.py, interface.html   le programme (fenêtre native, moteur, interface)
+caviardeur.spec, requirements-build.txt                    configuration d'empaquetage
+installateur.iss, construire_windows.bat                   installateur Windows
+construire_mac.sh                                          application et .dmg pour Mac
+.github/workflows/construire.yml                           construction automatique (Windows + 2 Mac) sur GitHub
+lancer.bat                                                 ancien lancement via navigateur (Windows, optionnel)
+
+
+A. Construire les installateurs SANS posséder un PC et un Mac (méthode recommandée)
+-----------------------------------------------------------------------------------
+GitHub fabrique gratuitement les trois versions (Windows, Mac Apple Silicon, Mac Intel).
+
+1. Créez un compte sur github.com, puis un dépôt PRIVÉ (bouton « New »), par exemple « caviardeur ».
+   Le dépôt ne contient que du code, jamais de documents.
+2. Envoyez-y tout le contenu de ce dossier, y compris le dossier « .github » (nom commençant par un point) :
+   page du dépôt > « uploading an existing file » > glissez les fichiers ET le dossier .github.
+   Si .github ne passe pas : « Add file » > « Create new file », nom « .github/workflows/construire.yml »,
+   puis collez le contenu du fichier construire.yml.
+3. Onglet « Actions » > « Construire Caviardeur » > « Run workflow ».
+4. Après 15 à 30 minutes, ouvrez l'exécution terminée : en bas, section « Artifacts », téléchargez
+   Caviardeur-Windows, Caviardeur-Mac-Apple-Silicon et Caviardeur-Mac-Intel (des .zip contenant l'installateur).
+
+Mise à jour du programme : remplacez les fichiers dans le dépôt, puis relancez l'étape 3.
+Si une machine de construction n'existe plus (message d'erreur sur « runs-on »), changez son nom dans
+construire.yml (liste : docs.github.com > « GitHub-hosted runners »).
+
+B. Construire sur votre propre ordinateur (alternative)
+-------------------------------------------------------
+Windows : installez Python 3.12 et Inno Setup 6, puis double-cliquez construire_windows.bat.
+Mac     : installez Python 3.12, puis dans le Terminal : chmod +x construire_mac.sh && ./construire_mac.sh
+Internet n'est nécessaire que pour construire, pas pour utiliser.
+
+
+Installer sur un ordinateur
+---------------------------
+Windows : double-cliquez Installer-Caviardeur.exe. Comme l'application n'est pas signée, Windows peut afficher
+          « Windows a protégé votre ordinateur » : cliquez « Informations complémentaires » puis « Exécuter quand même ».
+          Windows 10 : le composant Microsoft Edge WebView2 est nécessaire (déjà présent sur Windows 11 et la plupart
+          des Windows 10 à jour ; sinon : developer.microsoft.com/microsoft-edge/webview2).
+Mac     : ouvrez le .dmg, glissez Caviardeur dans Applications. Choisissez la version selon la puce
+          (menu Pomme > « À propos de ce Mac » : « Apple M… » = Apple Silicon, « Intel » = Intel).
+          Premier lancement : clic droit sur l'app > « Ouvrir » > « Ouvrir ». Si macOS annonce que l'app est
+          « endommagée », dans le Terminal : xattr -dr com.apple.quarantine /Applications/Caviardeur.app
+
+
+Confidentialité
+---------------
+- Aucune connexion vers Internet : le programme n'écoute que sur 127.0.0.1 (cet ordinateur), la page n'utilise
+  aucune ressource externe, et le modèle de langue est livré dans l'application.
+- Les documents restent en mémoire ; ils ne sont écrits que là où vous choisissez d'enregistrer le résultat.
+- Fermer la fenêtre ou cliquer « Quitter » efface tout.
+
+
+Licences (à vérifier avant toute diffusion hors de personnes de confiance)
+--------------------------------------------------------------------------
+PyMuPDF est sous licence AGPL-3.0 (ou licence commerciale d'Artifex). Le modèle français de spaCy est sous licence
+LGPL. Si l'application est remise à des tiers, le code source correspondant doit pouvoir leur être fourni.
