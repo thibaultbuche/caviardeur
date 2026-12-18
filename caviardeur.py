@@ -341,6 +341,44 @@ def etendre(doc, dets: list[Detection]) -> list[Detection]:
     return out
 
 
+def audit_brut(doc, textes: list[str]) -> list[str]:
+    """Cherche les textes masqués dans tous les objets du PDF (annotations, signets, métadonnées, flux…).
+
+    Retourne la liste des textes retrouvés (donc à traiter). Ignore valeurs courtes ou numériques,
+    comme la propagation, pour éviter les fausses alertes.
+    """
+    cibles = {_norm(t) for t in textes if len(t) >= 5 and not re.fullmatch(r"[\d\s.,/\-]+", t)}
+    if not cibles:
+        return []
+    rx = re.compile("|".join(re.escape(c) for c in sorted(cibles, key=len, reverse=True)))
+    trouves: set[str] = set()
+    for x in range(1, doc.xref_length()):
+        try:
+            obj = doc.xref_object(x, compressed=False) or ""
+            morceaux = [obj]
+            if doc.xref_is_stream(x) and not re.search(r"/Subtype\s*/(Image|Type1C|CIDFontType0C|OpenType)|/Length1", obj):
+                flux = doc.xref_stream(x) or b""
+                if len(flux) < 8_000_000:
+                    morceaux.append(flux.decode("latin-1", "ignore"))
+        except Exception:
+            continue
+        for m in morceaux:
+            trouves.update(rx.findall(_norm(m)))
+    return sorted(trouves)
+
+
+def pages_avec_images(doc, aire_min: float = 4000.0) -> list[int]:
+    """Pages contenant une image assez grande pour porter du texte (non lu, donc non masqué automatiquement)."""
+    out = []
+    for page in doc:
+        for im in page.get_image_info():
+            x0, y0, x1, y1 = im["bbox"]
+            if (x1 - x0) * (y1 - y0) >= aire_min:
+                out.append(page.number + 1)
+                break
+    return out
+
+
 def appliquer(doc, dets: list[Detection], sortie: Path | None = None, propager: bool = True, zones=()):
     """Applique la rédaction (le texte est supprimé du fichier), nettoie les métadonnées, puis VÉRIFIE.
 
@@ -373,6 +411,12 @@ def appliquer(doc, dets: list[Detection], sortie: Path | None = None, propager: 
         page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
                               graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
 
+    # Commentaires/notes et signets peuvent contenir des noms : on les supprime
+    for page in doc:
+        for a in list(page.annots() or []):
+            page.delete_annot(a)
+    doc.set_toc([])
+
     # Métadonnées (auteur, titre, XMP...) + contenus cachés
     doc.set_metadata({})
     doc.del_xml_metadata()
@@ -396,6 +440,9 @@ def appliquer(doc, dets: list[Detection], sortie: Path | None = None, propager: 
             mots = [m[4] for m in res[num - 1].get_text("words", clip=r)]
             if mots:
                 restes.append(Detection(num, "ZONE", " ".join(mots), "zone"))
+    # Audit brut : les textes masqués ne doivent plus figurer dans AUCUN objet du fichier
+    for t in audit_brut(res, [d.texte for d in dets]):
+        restes.append(Detection(0, "OBJET", t, "audit"))
     res.close()
     return octets, restes
 
@@ -420,11 +467,15 @@ def caviarder(entree: Path, sortie: Path, args) -> list[Detection]:
         toutes.extend(chercher_texte(doc, t))
     if sans_texte:
         print(f"⚠ Pages sans texte extractible (scan ? non pris en charge) : {sans_texte}", file=sys.stderr)
+    avec_images = pages_avec_images(doc)
+    if avec_images:
+        print(f"⚠ Images sur les pages {avec_images} : le texte contenu dans une image n'est ni lu ni masqué "
+              "automatiquement (utilisez une zone dessinée dans l'interface).", file=sys.stderr)
 
     if not args.dry_run:
         _, restes = appliquer(doc, toutes, sortie)
         if restes:
-            print("⚠ Encore lisible dans le fichier produit : "
+            print("⚠ Encore présent dans le fichier produit : "
                   + ", ".join(sorted({d.texte for d in restes})), file=sys.stderr)
     doc.close()
     return toutes

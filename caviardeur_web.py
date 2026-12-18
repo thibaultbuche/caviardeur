@@ -93,13 +93,14 @@ def analyser_session(etat: Etat, s: dict) -> dict:
         dets = cv.etendre(doc, dets)
         items, introuvables = construire_items(doc, dets)
         pages = [{"w": round(p.rect.width, 1), "h": round(p.rect.height, 1)} for p in doc]
+        avec_images = cv.pages_avec_images(doc)
     finally:
         doc.close()
     s["items"] = items
     s["resultat"] = None
     return {"sid": s["sid"], "nom": s["nom"], "pages": pages, "items": items,
             "inclure": s["inclure"], "manuels": s["manuels"],
-            "avertissements": {"sans_texte": sans_texte, "introuvables": introuvables,
+            "avertissements": {"sans_texte": sans_texte, "introuvables": introuvables, "images": avec_images,
                                "ner": etat.nlp is not None}}
 
 
@@ -274,8 +275,9 @@ class Handler(BaseHTTPRequestHandler):
                 s["resultat"] = octets
                 nb = len({(d.categorie, d.texte) for d in dets}) + len(donnees.get("zones", []))
                 return self._json({"ok": True, "nb": nb, "taille": len(octets),
-                                   "restes": sorted({(f"p. {d.page} (zone dessinée) : " if d.categorie == "ZONE" else "")
-                                                     + d.texte for d in restes})})
+                                   "restes": sorted({(f"p. {d.page} (zone dessinée) : " if d.categorie == "ZONE"
+                                                      else "dans la structure du PDF (note, signet…) : " if d.categorie == "OBJET"
+                                                      else "") + d.texte for d in restes})})
 
             if url.path == "/api/oublier":
                 etat.sessions.pop(s["sid"], None)

@@ -82,8 +82,9 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
 .leg i { display: inline-block; width: 14px; height: 10px; vertical-align: -1px; margin-right: 4px; border-radius: 2px; }
 .leg .a { background: var(--box); } .leg .b { border: 1.5px dashed var(--mute); }
 #defile { flex: 1; overflow: auto; padding: 18px; display: flex; justify-content: center; align-items: flex-start; }
-#page { position: relative; box-shadow: 0 2px 16px rgba(0,0,0,.18); background: #fff; line-height: 0; }
-#page img { display: block; width: 100%; height: auto; user-select: none; -webkit-user-drag: none; }
+#pages { display: flex; flex-direction: column; gap: 16px; align-items: center; }
+.pg { position: relative; box-shadow: 0 2px 16px rgba(0,0,0,.18); background: #fff; line-height: 0; flex: none; }
+.pg img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .zone { position: absolute; cursor: pointer; border-radius: 2px; }
 .zone.on { background: var(--box); outline: 1.5px solid rgba(255, 60, 60, .9); }
 .zone.off { outline: 1.5px dashed #555; background: rgba(120,120,120,.10); }
@@ -91,8 +92,8 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
 
 .btn.actif { background: var(--accent); color: var(--accent-txt); border-color: var(--accent); }
 .opt-rep { display: flex; gap: 6px; align-items: center; font-size: 13.5px; color: var(--mute); cursor: pointer; }
-#page.dessin { cursor: crosshair; touch-action: none; }
-#page.dessin .zone { pointer-events: none; }
+#pages.dessin .pg { cursor: crosshair; touch-action: none; }
+#pages.dessin .zone { pointer-events: none; }
 .zone.manu.on { background: var(--box); outline: 1.5px solid #ff9f1a; }
 .zone.manu.off { outline: 1.5px dashed #ff9f1a; background: rgba(255, 159, 26, .08); }
 .trace { position: absolute; border: 2px dashed #ff9f1a; background: rgba(255, 159, 26, .18); pointer-events: none; }
@@ -159,7 +160,7 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
       <label class="opt-rep" title="La zone sera répétée au même endroit sur chaque page (en-tête, pied de page…)"><input type="checkbox" id="repeter"> sur toutes les pages</label>
       <span class="leg"><i class="a"></i>sera masqué &nbsp; <i class="b"></i>ignoré</span>
     </div>
-    <div id="defile"><div id="page"><img id="img" alt="Aperçu de la page"></div></div>
+    <div id="defile"><div id="pages"></div></div>
   </section>
 </div>
 
@@ -283,26 +284,52 @@ function liste() {
   const w = S.avertissements, msgs = [];
   if (w.sans_texte.length) msgs.push('Pages sans texte lisible (scan ?), non analysées : ' + w.sans_texte.join(', ') + '.');
   if (!w.ner) msgs.push('Modèle de langue absent : les noms propres ne sont pas détectés automatiquement (voir l\'installation de spaCy).');
+  if (w.images && w.images.length) msgs.push('Images sur les pages ' + w.images.join(', ') + ' : le texte contenu dans une image n\'est ni lu ni masqué automatiquement. Contrôlez ces pages et dessinez une zone (✎) sur toute donnée visible.');
   if (w.introuvables.length) msgs.push(w.introuvables.length + ' élément(s) détecté(s) mais non localisables sur la page : à vérifier à la main.');
   for (const m of msgs) { const d = document.createElement('div'); d.className = 'avert'; d.textContent = m; A.append(d); }
   $('optORG').checked = S.inclure.includes('ORG'); $('optLIEU').checked = S.inclure.includes('LIEU');
 }
 
+let cadres = [], cleCadres = '', obs = null;
+function largeurPage() { return Math.min($('defile').clientWidth - 36, 860); }
+function construirePages() {
+  const largeur = largeurPage(), id = S.sid + '|' + largeur;
+  if (id === cleCadres) return;
+  cleCadres = id; if (obs) obs.disconnect();
+  // Les images ne sont demandées au programme local que lorsque la page approche de l'écran
+  obs = new IntersectionObserver(es => { for (const en of es) if (en.isIntersecting) {
+    const img = en.target.firstChild;
+    if (!img.getAttribute('src')) img.src = '/api/page?sid=' + encodeURIComponent(S.sid) + '&n=' + en.target.dataset.n + '&t=' + encodeURIComponent(T);
+  } }, {root: $('defile'), rootMargin: '1500px 0px'});
+  const C = $('pages'); C.textContent = ''; cadres = [];
+  S.pages.forEach((pg, i) => {
+    const d = document.createElement('div'); d.className = 'pg'; d.dataset.n = i + 1;
+    d.style.width = largeur + 'px'; d.style.height = (pg.h * largeur / pg.w) + 'px';
+    const img = document.createElement('img'); img.alt = 'Page ' + (i + 1); d.append(img);
+    C.append(d); cadres.push(d); obs.observe(d);
+  });
+}
+function majPageVisible() {
+  if (!S || !cadres.length) return;
+  const R = $('defile').getBoundingClientRect(), milieu = R.top + R.height / 2;
+  let n = cadres.length;
+  for (let i = 0; i < cadres.length; i++) if (cadres[i].getBoundingClientRect().bottom > milieu) { n = i + 1; break; }
+  pageCourante = n;
+  $('numPage').textContent = 'Page ' + n + ' / ' + S.pages.length;
+  $('prec').disabled = n <= 1; $('suiv').disabled = n >= S.pages.length;
+}
+function allerPage(n) {
+  n = Math.min(Math.max(1, n), S.pages.length);
+  cadres[n - 1].scrollIntoView({block: 'start'});
+}
+$('defile').addEventListener('scroll', majPageVisible);
+
 function apercu(defiler) {
-  const total = S.pages.length;
-  pageCourante = Math.min(Math.max(1, pageCourante), total);
-  $('numPage').textContent = 'Page ' + pageCourante + ' / ' + total;
-  $('prec').disabled = pageCourante <= 1; $('suiv').disabled = pageCourante >= total;
-  const pg = S.pages[pageCourante - 1];
-  const largeur = Math.min($('defile').clientWidth - 36, 860);
-  const k = largeur / pg.w; K = k;
-  const cadre = $('page'); cadre.style.width = largeur + 'px';
-  const img = $('img');
-  const src = '/api/page?sid=' + encodeURIComponent(S.sid) + '&n=' + pageCourante + '&t=' + encodeURIComponent(T);
-  if (img.dataset.src !== src) { img.dataset.src = src; img.src = src; }
-  cadre.querySelectorAll('.zone, .trace').forEach(z => z.remove());
-  for (const it of S.items) for (const o of it.occ) {
-    if (o.p !== pageCourante) continue;
+  construirePages();
+  pageCourante = Math.min(Math.max(1, pageCourante), S.pages.length);
+  $('pages').querySelectorAll('.zone, .trace').forEach(z => z.remove());
+  S.items.forEach(it => { for (const o of it.occ) {
+    const pg = S.pages[o.p - 1], k = largeurPage() / pg.w;
     const z = document.createElement('div');
     z.className = 'zone ' + (coche(it) ? 'on' : 'off') + (it.id === selId ? ' sel' : '');
     z.style.left = (o.r[0] * k - 1) + 'px'; z.style.top = (o.r[1] * k - 1) + 'px';
@@ -310,22 +337,27 @@ function apercu(defiler) {
     z.title = it.texte;
     z.onclick = () => { coche(it) ? decoches.add(cle(it)) : decoches.delete(cle(it)); selId = it.id; tout();
       const r = document.querySelector('.ligne[data-id="' + it.id + '"]'); if (r) r.scrollIntoView({block: 'nearest'}); };
-    cadre.append(z);
-  }
+    cadres[o.p - 1].append(z);
+  } });
   for (const m of zones) {
-    if (!m.toutes && m.p !== pageCourante) continue;
-    const d = document.createElement('div');
-    d.className = 'zone manu ' + (m.actif ? 'on' : 'off') + (m.id === selZone ? ' sel' : '');
-    d.style.left = (m.r[0] * k) + 'px'; d.style.top = (m.r[1] * k) + 'px';
-    d.style.width = ((m.r[2] - m.r[0]) * k) + 'px'; d.style.height = ((m.r[3] - m.r[1]) * k) + 'px';
-    d.title = 'Zone dessinée' + (m.toutes ? ' (toutes les pages)' : '');
-    d.onclick = () => { m.actif = !m.actif; selZone = m.id; selId = null; $('resultat').hidden = true; tout(); };
-    cadre.append(d);
+    const pages = m.toutes ? S.pages.map((_, i) => i + 1) : [m.p];
+    for (const n of pages) {
+      const k = largeurPage() / S.pages[n - 1].w;
+      const d = document.createElement('div');
+      d.className = 'zone manu ' + (m.actif ? 'on' : 'off') + (m.id === selZone ? ' sel' : '');
+      d.style.left = (m.r[0] * k) + 'px'; d.style.top = (m.r[1] * k) + 'px';
+      d.style.width = ((m.r[2] - m.r[0]) * k) + 'px'; d.style.height = ((m.r[3] - m.r[1]) * k) + 'px';
+      d.title = 'Zone dessinée' + (m.toutes ? ' (toutes les pages)' : '');
+      d.onclick = () => { m.actif = !m.actif; selZone = m.id; selId = null; $('resultat').hidden = true; tout(); };
+      cadres[n - 1].append(d);
+    }
   }
   if (defiler) {
-    const z = cadre.querySelector('.zone.sel') || cadre.querySelector('.zone');
-    if (z) z.scrollIntoView({block: 'center', inline: 'nearest'}); else $('defile').scrollTop = 0;
+    const cible = cadres[pageCourante - 1];
+    const z = cible.querySelector('.zone.sel') || cible.querySelector('.zone');
+    if (z) z.scrollIntoView({block: 'center', inline: 'nearest'}); else cible.scrollIntoView({block: 'start'});
   }
+  majPageVisible();
 }
 
 // ---------- dessin de zones ----------
@@ -333,7 +365,7 @@ function basculerDessin(on) {
   dessin = on;
   $('btnDessin').classList.toggle('actif', on); $('btnDessin').setAttribute('aria-pressed', String(on));
   $('btnDessin').textContent = on ? '✎ Dessin actif — cliquez-glissez' : '✎ Dessiner une zone';
-  $('page').classList.toggle('dessin', on);
+  $('pages').classList.toggle('dessin', on);
 }
 $('btnDessin').onclick = () => basculerDessin(!dessin);
 let trace = null;
@@ -343,32 +375,33 @@ function majTrace() {
   const x = Math.min(trace.x0, trace.x1), y = Math.min(trace.y0, trace.y1);
   Object.assign(trace.el.style, {left: x + 'px', top: y + 'px', width: Math.abs(trace.x1 - trace.x0) + 'px', height: Math.abs(trace.y1 - trace.y0) + 'px'});
 }
-$('page').addEventListener('pointerdown', e => {
-  if (!dessin || !S || e.button > 0) return;
+$('pages').addEventListener('pointerdown', e => {
+  const cadre = e.target.closest && e.target.closest('.pg');
+  if (!dessin || !S || !cadre || e.button > 0) return;
   e.preventDefault();
-  const R = $('page').getBoundingClientRect();
+  const R = cadre.getBoundingClientRect();
   const x = bornes(e.clientX - R.left, R.width), y = bornes(e.clientY - R.top, R.height);
-  trace = {x0: x, y0: y, x1: x, y1: y, el: document.createElement('div')};
-  trace.el.className = 'trace'; $('page').append(trace.el);
-  $('page').setPointerCapture(e.pointerId); majTrace();
+  trace = {x0: x, y0: y, x1: x, y1: y, cadre, n: +cadre.dataset.n, el: document.createElement('div')};
+  trace.el.className = 'trace'; cadre.append(trace.el);
+  cadre.setPointerCapture(e.pointerId); majTrace();
 });
-$('page').addEventListener('pointermove', e => {
+$('pages').addEventListener('pointermove', e => {
   if (!trace) return;
-  const R = $('page').getBoundingClientRect();
+  const R = trace.cadre.getBoundingClientRect();
   trace.x1 = bornes(e.clientX - R.left, R.width); trace.y1 = bornes(e.clientY - R.top, R.height); majTrace();
 });
 function finTrace(valider) {
   if (!trace) return;
   const t = trace; trace = null; t.el.remove();
   if (!valider || Math.abs(t.x1 - t.x0) < 5 || Math.abs(t.y1 - t.y0) < 5) return;   // simple clic : ignoré
-  const pg = S.pages[pageCourante - 1];
-  const r = [Math.min(t.x0, t.x1) / K, Math.min(t.y0, t.y1) / K, Math.max(t.x0, t.x1) / K, Math.max(t.y0, t.y1) / K]
+  const pg = S.pages[t.n - 1], k = largeurPage() / pg.w;
+  const r = [Math.min(t.x0, t.x1) / k, Math.min(t.y0, t.y1) / k, Math.max(t.x0, t.x1) / k, Math.max(t.y0, t.y1) / k]
     .map((v, i) => Math.round(bornes(v, i % 2 ? pg.h : pg.w) * 10) / 10);
-  const z = {id: ++zid, p: pageCourante, r, toutes: $('repeter').checked, actif: true};
-  zones.push(z); selZone = z.id; selId = null; $('resultat').hidden = true; tout();
+  const z = {id: ++zid, p: t.n, r, toutes: $('repeter').checked, actif: true};
+  zones.push(z); selZone = z.id; selId = null; $('resultat').hidden = true; pageCourante = t.n; tout();
 }
-$('page').addEventListener('pointerup', () => finTrace(true));
-$('page').addEventListener('pointercancel', () => finTrace(false));
+$('pages').addEventListener('pointerup', () => finTrace(true));
+$('pages').addEventListener('pointercancel', () => finTrace(false));
 window.addEventListener('keydown', e => {
   if (!S) return;
   if (e.key === 'Escape') { finTrace(false); basculerDessin(false); }
@@ -385,11 +418,11 @@ for (const ev of ['dragover', 'dragenter']) window.addEventListener(ev, e => { e
 for (const ev of ['dragleave', 'drop']) window.addEventListener(ev, e => { e.preventDefault(); $('depot').classList.remove('survol'); });
 window.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files[0]) charger(e.dataTransfer.files[0]); });
 
-$('prec').onclick = () => { pageCourante--; apercu(true); };
-$('suiv').onclick = () => { pageCourante++; apercu(true); };
+$('prec').onclick = () => allerPage(pageCourante - 1);
+$('suiv').onclick = () => allerPage(pageCourante + 1);
 window.addEventListener('keydown', e => {
   if (!S || saisieTexte(e.target)) return;
-  if (e.key === 'ArrowLeft') { pageCourante--; apercu(true); } else if (e.key === 'ArrowRight') { pageCourante++; apercu(true); }
+  if (e.key === 'ArrowLeft') allerPage(pageCourante - 1); else if (e.key === 'ArrowRight') allerPage(pageCourante + 1);
 });
 window.addEventListener('resize', () => { if (S) apercu(); });
 
@@ -411,12 +444,12 @@ $('btnAppliquer').onclick = async () => {
     if (r.restes.length) {
       R.className = 'ko';
       const p = document.createElement('div');
-      p.textContent = '⚠ Attention : ces textes restent lisibles dans le fichier produit : ' + r.restes.join(' ; ') + '. Ne diffusez pas ce fichier sans les traiter.';
+      p.textContent = '⚠ Attention : ces éléments sont encore présents dans le fichier produit : ' + r.restes.join(' ; ') + '. Ne diffusez pas ce fichier sans les traiter.';
       R.append(p);
     } else {
       R.className = 'ok';
       const p = document.createElement('div');
-      p.textContent = '✔ Terminé et vérifié : le fichier produit a été relu, plus aucun des ' + r.nb + ' éléments masqués (y compris les zones dessinées) n\'y est lisible. Relisez-le tout de même avant de le diffuser : la détection automatique n\'est jamais exhaustive.';
+      p.textContent = '✔ Terminé et vérifié : le fichier produit a été relu, plus aucun des ' + r.nb + ' éléments masqués (y compris les zones dessinées) n\'y est retrouvé, ni dans le texte, ni dans les notes, signets ou métadonnées du fichier. Relisez-le tout de même avant de le diffuser : la détection automatique n\'est jamais exhaustive.';
       R.append(p);
     }
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Télécharger le PDF caviardé';
