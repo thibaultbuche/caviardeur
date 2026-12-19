@@ -77,12 +77,12 @@ aside { background: var(--panel); border-right: 1px solid var(--line); display: 
 #resultat .btn { margin-top: 8px; width: 100%; }
 
 section.apercu { min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.barre { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.barre { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .barre .leg { color: var(--mute); font-size: 13px; margin-left: auto; }
 .leg i { display: inline-block; width: 14px; height: 10px; vertical-align: -1px; margin-right: 4px; border-radius: 2px; }
 .leg .a { background: var(--box); } .leg .b { border: 1.5px dashed var(--mute); }
-#defile { flex: 1; overflow: auto; padding: 18px; display: flex; justify-content: center; align-items: flex-start; }
-#pages { display: flex; flex-direction: column; gap: 16px; align-items: center; }
+#defile { flex: 1; overflow: auto; padding: 18px; }
+#pages { display: flex; flex-direction: column; gap: 16px; align-items: center; width: max-content; margin: 0 auto; }
 .pg { position: relative; box-shadow: 0 2px 16px rgba(0,0,0,.18); background: #fff; line-height: 0; flex: none; }
 .pg img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
 .zone { position: absolute; cursor: pointer; border-radius: 2px; }
@@ -99,6 +99,27 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
 .trace { position: absolute; border: 2px dashed #ff9f1a; background: rgba(255, 159, 26, .18); pointer-events: none; }
 .ligne .p .x { border: 0; background: none; color: var(--mute); cursor: pointer; padding: 0 2px 0 8px; font-size: 15px; line-height: 1; }
 .ligne .p .x:hover { color: var(--bad); }
+.zoom { display: flex; align-items: center; gap: 4px; }
+.zoom .btn { padding: 5px 10px; min-width: 34px; }
+#zPct { min-width: 64px; }
+#panneauListe { position: fixed; inset: 0; background: rgba(10, 12, 16, .5); display: grid; place-items: center; z-index: 8; padding: 16px; }
+#panneauListe .carte { background: var(--panel); border-radius: 14px; padding: 20px; width: min(560px, 100%); max-height: 86vh; display: flex; flex-direction: column; gap: 12px; }
+#panneauListe h2 { margin: 0; font-size: 17px; }
+#panneauListe .aide { margin: 0; color: var(--mute); font-size: 13px; }
+#cheminListe { word-break: break-all; }
+#motsListe { overflow: auto; min-height: 90px; max-height: 42vh; border: 1px solid var(--line); border-radius: 10px; padding: 4px 0 8px; }
+#motsListe .groupe { cursor: pointer; user-select: none; }
+#motsListe .groupe .fleche { width: 14px; display: inline-block; }
+#motsListe .mot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px 6px 36px; }
+#motsListe .mot:hover { background: var(--bg); }
+#motsListe .mot span { word-break: break-word; }
+#motsListe .mot button { border: 0; background: none; color: var(--mute); cursor: pointer; font-size: 15px; line-height: 1; }
+#motsListe .mot button:hover { color: var(--bad); }
+#motsListe .vide { color: var(--mute); padding: 12px 14px; }
+.ajoutListe { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.ajoutListe textarea, .ajoutListe select { font: inherit; color: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.ajoutListe textarea { grid-row: span 2; resize: vertical; min-height: 64px; }
+#panneauListe .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 #voile { position: fixed; inset: 0; background: rgba(10, 12, 16, .5); display: grid; place-items: center; z-index: 9; color: #fff; font-size: 17px; }
 #fin { height: calc(100% - 54px); display: grid; place-items: center; text-align: center; color: var(--mute); padding: 24px; }
 @media (max-width: 820px) { #app { grid-template-columns: 1fr; grid-template-rows: auto 60vh; } aside { max-height: 55vh; } }
@@ -110,6 +131,7 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
   <span class="local" title="Le programme s'exécute uniquement sur cet ordinateur">🔒 100 % local · aucune donnée envoyée sur Internet</span>
   <span class="espace"></span>
   <span class="nomfichier" id="nomFichier"></span>
+  <button class="btn" id="btnListe" title="Mots masqués automatiquement dans tous les documents">Ma liste (<span id="nbListe">0</span>)</button>
   <button class="btn" id="btnAutre" hidden>Autre document</button>
   <button class="btn" id="btnQuitter">Quitter</button>
 </header>
@@ -156,6 +178,11 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
       <button class="btn" id="prec" aria-label="Page précédente">◀</button>
       <span id="numPage">Page 1 / 1</span>
       <button class="btn" id="suiv" aria-label="Page suivante">▶</button>
+      <span class="zoom">
+        <button class="btn" id="zMoins" aria-label="Zoom arrière" title="Zoom arrière (Ctrl et −)">−</button>
+        <button class="btn" id="zPct" title="Revenir à la largeur normale (Ctrl et 0)">100 %</button>
+        <button class="btn" id="zPlus" aria-label="Zoom avant" title="Zoom avant (Ctrl et +, ou Ctrl et molette)">+</button>
+      </span>
       <button class="btn" id="btnDessin" aria-pressed="false" title="Tracez un rectangle sur ce qui doit être masqué (Échap pour quitter, Ctrl+Z pour annuler)">✎ Dessiner une zone</button>
       <label class="opt-rep" title="La zone sera répétée au même endroit sur chaque page (en-tête, pied de page…)"><input type="checkbox" id="repeter"> sur toutes les pages</label>
       <span class="leg"><i class="a"></i>sera masqué &nbsp; <i class="b"></i>ignoré</span>
@@ -165,6 +192,19 @@ section.apercu { min-width: 0; display: flex; flex-direction: column; min-height
 </div>
 
 <div id="fin" hidden><div><h1 style="color:var(--txt)">Programme arrêté</h1><p>Aucun document n'a été conservé. Vous pouvez fermer cet onglet.</p></div></div>
+<div id="panneauListe" hidden role="dialog" aria-modal="true" aria-labelledby="titreListe">
+  <div class="carte">
+    <h2 id="titreListe">Ma liste de mots à caviarder</h2>
+    <p class="aide">Ces mots sont recherchés et masqués dans tous les documents que vous ouvrez. Un mot ou une expression par ligne (Entrée pour ajouter, Maj+Entrée pour une nouvelle ligne). La liste est enregistrée uniquement sur cet ordinateur et n'est jamais envoyée sur Internet.</p>
+    <form class="ajoutListe" id="formListe">
+      <textarea id="texteListe" rows="2" placeholder="Nom, adresse, numéro de dossier…" autocomplete="off"></textarea>
+      <select id="catListe" aria-label="Rubrique"></select>
+      <button class="btn" type="submit">Ajouter</button>
+    </form>
+    <div id="motsListe"></div>
+    <div class="actions"><span class="aide" id="cheminListe"></span><button class="btn" id="fermerListe" type="button">Fermer</button></div>
+  </div>
+</div>
 <div id="voile" hidden><span id="voileTexte">Analyse en cours…</span></div>
 
 <script>
@@ -173,12 +213,13 @@ const T = new URLSearchParams(location.search).get('t') || '';
 const LIB = {PERSONNE:'Noms et prénoms', ADRESSE:'Adresses', CP_LOCALITE:'Codes postaux / localités', TEL:'Téléphones',
   EMAIL:'E-mails', IBAN:'Comptes bancaires', RRN:'Registre national', TVA_BCE:'N° TVA / entreprise', PLAQUE:'Plaques',
   DATE_NAISSANCE:'Dates de naissance', CADASTRE:'Parcelles cadastrales', PROJET:'Noms de projet',
-  ORG:'Organisations', LIEU:'Lieux', MANUEL:'Ajoutés à la main'};
+  AGREMENT:'N° d\'agrément / professionnels', BIC:'BIC / SWIFT', COMMUNICATION:'Communications structurées',
+  ORG:'Organisations', LIEU:'Lieux', LISTE:'Ma liste de mots', MANUEL:'Ajoutés à la main'};
 const $ = id => document.getElementById(id);
 let S = null;                // dernière analyse
 let decoches = new Set();    // éléments décochés (clé = catégorie + texte), conservée entre deux analyses
 let pageCourante = 1, selId = null;
-let zones = [], zid = 0, selZone = null, dessin = false, K = 1;   // zones dessinées à la main (en points PDF)
+let zones = [], zid = 0, selZone = null, dessin = false;   // zones dessinées à la main (en points PDF)
 
 const cle = it => it.cat + '\u0001' + it.texte;
 const coche = it => !decoches.has(cle(it));
@@ -201,7 +242,7 @@ async function charger(f) {
   if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { $('msgAccueil').textContent = 'Seuls les fichiers PDF sont pris en charge.'; return; }
   voile('Analyse en cours… (le premier chargement peut prendre quelques secondes)');
   try {
-    decoches = new Set(); selId = null; zones = []; selZone = null; basculerDessin(false);
+    decoches = new Set(); selId = null; zones = []; selZone = null; basculerDessin(false); zoom = 1; $('zPct').textContent = '100 %';
     S = await api('analyser', f, {'X-Nom': encodeURIComponent(f.name)});
     $('optORG').checked = false; $('optLIEU').checked = false;
     $('accueil').hidden = true; $('app').hidden = false; $('btnAutre').hidden = false;
@@ -290,16 +331,39 @@ function liste() {
   $('optORG').checked = S.inclure.includes('ORG'); $('optLIEU').checked = S.inclure.includes('LIEU');
 }
 
-let cadres = [], cleCadres = '', obs = null;
-function largeurPage() { return Math.min($('defile').clientWidth - 36, 860); }
+let cadres = [], cleCadres = '', obs = null, zoom = 1, minuteurImg = null;
+const PAS_ZOOM = [0.4, 0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+function largeurPage() { return Math.round(Math.min($('defile').clientWidth - 36, 860) * zoom); }
+// Netteté demandée au programme local : suffisante pour la largeur affichée et l'écran, sans excès
+function srcPage(n, largeur) {
+  const besoin = largeur / S.pages[n - 1].w * (window.devicePixelRatio || 1);
+  const z = Math.min(3, Math.max(1, Math.ceil(besoin * 2) / 2));
+  return '/api/page?sid=' + encodeURIComponent(S.sid) + '&n=' + n + '&z=' + z + '&t=' + encodeURIComponent(T);
+}
+function majImages() {
+  if (!S) return;
+  const R = $('defile').getBoundingClientRect(), l = largeurPage();
+  cadres.forEach((d, i) => {
+    const img = d.firstChild, b = d.getBoundingClientRect();
+    if (b.bottom < R.top - 1500 || b.top > R.bottom + 1500) { img.removeAttribute('src'); return; }   // rechargée en y revenant
+    const src = srcPage(i + 1, l);
+    if (img.getAttribute('src') !== src) img.src = src;
+  });
+}
 function construirePages() {
   const largeur = largeurPage(), id = S.sid + '|' + largeur;
   if (id === cleCadres) return;
+  if (cleCadres.split('|')[0] === S.sid && cadres.length === S.pages.length) {       // simple changement de taille
+    cleCadres = id;
+    cadres.forEach((d, i) => { d.style.width = largeur + 'px'; d.style.height = (S.pages[i].h * largeur / S.pages[i].w) + 'px'; });
+    clearTimeout(minuteurImg); minuteurImg = setTimeout(majImages, 200);
+    return;
+  }
   cleCadres = id; if (obs) obs.disconnect();
   // Les images ne sont demandées au programme local que lorsque la page approche de l'écran
   obs = new IntersectionObserver(es => { for (const en of es) if (en.isIntersecting) {
-    const img = en.target.firstChild;
-    if (!img.getAttribute('src')) img.src = '/api/page?sid=' + encodeURIComponent(S.sid) + '&n=' + en.target.dataset.n + '&t=' + encodeURIComponent(T);
+    const img = en.target.firstChild, src = srcPage(+en.target.dataset.n, largeurPage());
+    if (img.getAttribute('src') !== src) img.src = src;
   } }, {root: $('defile'), rootMargin: '1500px 0px'});
   const C = $('pages'); C.textContent = ''; cadres = [];
   S.pages.forEach((pg, i) => {
@@ -309,6 +373,29 @@ function construirePages() {
     C.append(d); cadres.push(d); obs.observe(d);
   });
 }
+// ---------- zoom ----------
+function ancrePage() {       // page située au centre de la vue, et position relative dans cette page
+  const R = $('defile').getBoundingClientRect(), milieu = R.top + R.height / 2;
+  for (let i = 0; i < cadres.length; i++) { const b = cadres[i].getBoundingClientRect(); if (b.bottom > milieu) return {i, f: (milieu - b.top) / b.height}; }
+  return {i: cadres.length - 1, f: 1};
+}
+function changerZoom(nz) {
+  nz = Math.min(Math.max(nz, PAS_ZOOM[0]), PAS_ZOOM[PAS_ZOOM.length - 1]);
+  if (!S || Math.abs(nz - zoom) < 0.001) return;
+  const a = ancrePage(), D = $('defile');
+  zoom = nz; $('zPct').textContent = Math.round(zoom * 100) + ' %';
+  apercu();
+  const R = D.getBoundingClientRect(), b = cadres[a.i].getBoundingClientRect();
+  D.scrollTop += b.top + a.f * b.height - (R.top + R.height / 2);          // reste sur la même partie du document
+  D.scrollLeft = (D.scrollWidth - D.clientWidth) / 2;
+}
+const zoomPlus = () => changerZoom(PAS_ZOOM.find(v => v > zoom + 0.001) || zoom);
+const zoomMoins = () => changerZoom([...PAS_ZOOM].reverse().find(v => v < zoom - 0.001) || zoom);
+$('zPlus').onclick = zoomPlus; $('zMoins').onclick = zoomMoins; $('zPct').onclick = () => changerZoom(1);
+$('defile').addEventListener('wheel', e => {
+  if (!S || !(e.ctrlKey || e.metaKey)) return;       // Ctrl + molette (ou pincement sur pavé tactile)
+  e.preventDefault(); changerZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
+}, {passive: false});
 function majPageVisible() {
   if (!S || !cadres.length) return;
   const R = $('defile').getBoundingClientRect(), milieu = R.top + R.height / 2;
@@ -370,7 +457,7 @@ function basculerDessin(on) {
 $('btnDessin').onclick = () => basculerDessin(!dessin);
 let trace = null;
 const bornes = (v, max) => Math.min(Math.max(v, 0), max);
-const saisieTexte = el => el.tagName === 'INPUT' && el.type === 'text';   // les raccourcis ne doivent pas gêner la saisie
+const saisieTexte = el => (el.tagName === 'INPUT' && el.type === 'text') || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';   // les raccourcis ne doivent pas gêner la saisie
 function majTrace() {
   const x = Math.min(trace.x0, trace.x1), y = Math.min(trace.y0, trace.y1);
   Object.assign(trace.el.style, {left: x + 'px', top: y + 'px', width: Math.abs(trace.x1 - trace.x0) + 'px', height: Math.abs(trace.y1 - trace.y0) + 'px'});
@@ -404,6 +491,9 @@ $('pages').addEventListener('pointerup', () => finTrace(true));
 $('pages').addEventListener('pointercancel', () => finTrace(false));
 window.addEventListener('keydown', e => {
   if (!S) return;
+  if ((e.ctrlKey || e.metaKey) && $('panneauListe').hidden && ['+', '=', '-', '_', '0'].includes(e.key)) {
+    e.preventDefault(); if (e.key === '0') changerZoom(1); else if (e.key === '-' || e.key === '_') zoomMoins(); else zoomPlus(); return;
+  }
   if (e.key === 'Escape') { finTrace(false); basculerDessin(false); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !saisieTexte(e.target) && zones.length) {
     e.preventDefault(); zones.pop(); $('resultat').hidden = true; tout();
@@ -489,6 +579,54 @@ $('btnQuitter').onclick = async () => {
 window.addEventListener('pagehide', () => {
   if (S) navigator.sendBeacon('/api/oublier?t=' + encodeURIComponent(T), new Blob([JSON.stringify({sid: S.sid})], {type: 'application/json'}));
 });
+// ---------- liste permanente de mots ----------
+const RUBRIQUES = [['nom', 'Noms et prénoms'], ['adresse', 'Adresses'], ['contact', 'Téléphones et e-mails'],
+                   ['dossier', 'Dossiers et projets'], ['autre', 'Autres']];
+let motsPerm = [], replies = new Set();
+for (const [k, n] of RUBRIQUES) { const o = document.createElement('option'); o.value = k; o.textContent = n; $('catListe').append(o); }
+function majListe(r) {
+  motsPerm = r.mots; $('nbListe').textContent = motsPerm.length; $('cheminListe').textContent = 'Fichier : ' + r.fichier;
+  const C = $('motsListe'); C.textContent = '';
+  if (!motsPerm.length) { const v = document.createElement('div'); v.className = 'vide'; v.textContent = 'Aucun mot pour l\'instant.'; C.append(v); }
+  for (const [k, nom] of RUBRIQUES) {
+    const mots = motsPerm.filter(m => m.cat === k);
+    if (!mots.length) continue;
+    const g = document.createElement('div'); g.className = 'groupe';
+    const f = document.createElement('span'); f.className = 'fleche'; f.textContent = replies.has(k) ? '▸' : '▾';
+    const n = document.createElement('span'); n.textContent = nom;
+    const c = document.createElement('span'); c.className = 'nb'; c.textContent = '(' + mots.length + ')';
+    g.append(f, n, c);
+    g.onclick = () => { replies.has(k) ? replies.delete(k) : replies.add(k); majListe(r); };
+    C.append(g);
+    if (replies.has(k)) continue;
+    for (const m of mots) {
+      const d = document.createElement('div'); d.className = 'mot';
+      const t = document.createElement('span'); t.textContent = m.texte;
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Retirer de la liste';
+      x.onclick = () => modifierListe('retirer', m.texte);
+      d.append(t, x); C.append(d);
+    }
+  }
+}
+async function modifierListe(action, texte, cat) {
+  try {
+    majListe(await api('liste', {action, texte, cat}));
+    if (S) await reanalyser('reanalyser', {inclure: S.inclure});       // le document ouvert tient compte de la liste
+  } catch (e) { alert(e.message); }
+}
+function panneauListe(ouvert) {
+  $('panneauListe').hidden = !ouvert;
+  if (ouvert) $('texteListe').focus();
+}
+$('btnListe').onclick = () => panneauListe(true);
+$('fermerListe').onclick = () => panneauListe(false);
+$('panneauListe').addEventListener('mousedown', e => { if (e.target === $('panneauListe')) panneauListe(false); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('panneauListe').hidden) { e.stopPropagation(); panneauListe(false); } }, true);
+$('formListe').onsubmit = e => { e.preventDefault(); const t = $('texteListe').value.trim();
+  if (t.length >= 2) { $('texteListe').value = ''; modifierListe('ajouter', t, $('catListe').value); } };
+$('texteListe').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('formListe').requestSubmit(); } });
+if (T) api('liste', {action: 'lire'}).then(majListe).catch(() => {});
+
 if (!T) $('msgAccueil').textContent = 'Lien invalide : relancez le programme (lancer.bat) pour ouvrir la bonne adresse.';
 </script>
 </body>

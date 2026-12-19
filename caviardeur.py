@@ -33,18 +33,31 @@ RUES = (
     r"straat|laan|weg|plein|steenweg|lei|dreef|gracht"
 )
 
+# Téléphones : séparateurs usuels (espace, espace insécable, point, tiret, barre oblique), tous optionnels sauf mention
+_S = r"[ \u00a0\u202f.\-/]?"
+_SR = r"[ \u00a0\u202f.\-/]"
+TEL_RX = (
+    # international : +32 484 51 50 54, 0032 4 84 51 50 54
+    rf"(?<![\d+])(?:\+|00)32{_S}\(?0?\)?{_S}\d(?:{_S}\d{{2,3}}){{3,4}}"
+    # 5 groupes de 2 chiffres : 04.84.51.50.54 (mobile belge ou numéro français)
+    rf"|(?<!\d)0\d(?:{_SR}\d{{2}}){{4}}"
+    # mobile belge : 0484 51 50 54, 0484/51.50.54, 0484 515 054, 0484515054
+    rf"|(?<!\d)04\d{{2}}{_S}\d{{2}}{_S}\d{{2}}{_S}\d{{2}}"
+    rf"|(?<!\d)04\d{{2}}{_S}\d{{3}}{_S}\d{{3}}"
+    # fixe belge : 04 224 12 34, (04) 224.12.34, 087/12.34.56
+    rf"|(?<!\d)\(?0\d{{1,2}}\)?{_S}\d{{2,3}}(?:{_S}\d{{2}}){{2}}"
+)
+# Un numéro ne doit pas être coupé : aucun chiffre ne doit suivre (« 04.84.51.50 » + « .54 »)
+TEL_RX = rf"(?:{TEL_RX})(?![\d])(?![.\-/]\d)"
+
 PATTERNS: dict[str, re.Pattern] = {
     "EMAIL": re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"),
-    "IBAN": re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b"),
+    "IBAN": re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?\d{1,4})?\b"),
     # Registre national : AA.MM.JJ-XXX.CC
     "RRN": re.compile(r"\b\d{2}[. ]?\d{2}[. ]?\d{2}[- ]?\d{3}[. ]?\d{2}\b"),
     # Numéro d'entreprise / TVA belge
     "TVA_BCE": re.compile(r"\b(?:BE)?[ ]?0\d{3}[. ]?\d{3}[. ]?\d{3}\b", re.I),
-    "TEL": re.compile(
-        r"(?<!\d)(?:\+|00)32[ .\-/]?\(?0?\)?[ .\-/]?\d(?:[ .\-/]?\d{2,3}){3,4}(?!\d)"
-        r"|(?<!\d)04\d{2}[ .\-/]?\d{2}[ .\-/]?\d{2}[ .\-/]?\d{2}(?!\d)"
-        r"|(?<!\d)0\d{1,2}[ .\-/]?\d{2,3}(?:[ .\-/]?\d{2}){2}(?!\d)"
-    ),
+    "TEL": re.compile(TEL_RX),
     # Plaque belge : 1-ABC-123 (actuelle), ABC-123 (ancienne)
     "PLAQUE": re.compile(r"\b[12]-[A-Z]{3}-\d{3}\b"),
     "DATE_NAISSANCE": re.compile(
@@ -73,6 +86,22 @@ PATTERNS: dict[str, re.Pattern] = {
     "CP_LOCALITE#loc": re.compile(r"(?im)^Localit[ée][ \t]*(?::[ \t]*|\n[ \t]*)(?P<v>[^\n]{2,50})$"),
     # Nom de projet de type « 29-CHEVIGNE_HUMBLET » (numéro + patronyme en majuscules)
     "PROJET": re.compile(r"\b\d{1,4}-[A-ZÀ-Ý]{3,}(?:[_\-][A-ZÀ-Ý]{2,})+\b"),
+
+    # --- Identifiants professionnels, bancaires et de paiement ---
+    # N° d'agrément PEB (« PEB-00000 »), puis tout numéro derrière « agrément », « ITAA », « IPCF », « matricule »…
+    "AGREMENT": re.compile(r"\bPEB[\-_]\d{5,6}\b"),
+    "AGREMENT#etiquette": re.compile(
+        r"(?i:\b(?:agr[ée]ment|agr[ée]ation|ITAA|IPCF|IEC|matricule|n[°o]\.?[ \t]+d['’]ordre)\b[^\n\d]{0,30}?)"
+        r"(?P<v>[A-Z]{1,6}[\-/ ]?\d[\d./\-]{2,12}|\d[\d./\- ]{3,14}\d)(?!\d)"),
+    # BIC / SWIFT : code belge reconnaissable seul (GEBABEBB…), ou n'importe quel code derrière « BIC » / « SWIFT »
+    "BIC": re.compile(r"\b[A-Z]{4}BE[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b"),
+    "BIC#etiquette": re.compile(r"(?i:\b(?:BIC|SWIFT)\b[ \t]*(?:code)?[ \t]*(?:n[°o]\.?)?[ \t]*:?[ \t]*)(?P<v>[A-Z0-9]{6,12})\b"),
+    # Communication structurée belge : +++123/4567/89012+++ ou ***…***, nue, ou derrière « Communication : »
+    "COMMUNICATION": re.compile(r"(?:\+{3}|\*{3})[ \t]*\d{3}[ /.\-]?\d{4}[ /.\-]?\d{5}[ \t]*(?:\+{3}|\*{3})"),
+    "COMMUNICATION#nue": re.compile(r"(?<![\d/])\d{3}/\d{4}/\d{5}(?![\d/])"),
+    "COMMUNICATION#etiquette": re.compile(
+        r"(?i:(?:communication(?:[ \t]+structur[ée]e)?|\bOGM\b|r[ée]f[ée]rence[ \t]+de[ \t]+paiement)[ \t]*(?::|n[°o]\.?)?[ \t]*)"
+        r"(?P<v>\d{3}[ /.\-]?\d{4}[ /.\-]?\d{5}|\d{12})(?!\d)"),
 }
 
 # Mapping spaCy -> catégories (fr_core_news : PER, LOC, ORG, MISC)
@@ -83,37 +112,56 @@ TITRES = re.compile(r"\b(?:M\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Me|Maître|
 
 
 # Début de date (jj/mm/aa, jj.mm.aaaa…) : écarte les « faux téléphones » type 09/12/26 22:41
-DATE_PREFIXE = re.compile(r"^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\b")
+DATE_PREFIXE = re.compile(r"^(?:0?[1-9]|[12]\d|3[01])[/.\-](?:0?[1-9]|1[0-2])[/.\-]\d{2,4}\b")
+# ... mais « 04.12.12.34.56 » (5 groupes de 2 chiffres) est un téléphone, pas une date
+CINQ_GROUPES = re.compile(r"0\d(?:[ \u00a0\u202f.\-/]\d{2}){4}")
 
 # « Étiquette : valeur » fréquent dans les rapports PEB, contrats, PV
 ETIQUETTES = re.compile(
-    r"(?im)^[ \t]*(?P<label>(?:nom(?:\s+et\s+pr[ée]nom)?|pr[ée]nom|propri[ée]taire|ma[iî]tre\s+de\s+l['’]ouvrage|"
+    r"(?im)^[ \t]*(?P<label>(?:nom(?:\s+et\s+pr[ée]nom)?|pr[ée]nom|propri[ée]taire|ma[iî]tre\s+d(?:e\s+l)?['’]\s?ouvrage|"
     r"demandeur|commanditaire|client|certificateur|auteur|signataire|locataire|vendeur|acqu[ée]reur|"
     r"adresse(?:\s+du\s+(?:bien|chantier|propri[ée]taire))?|rue|localisation|situation\s+du\s+bien|domicile|"
     r"si[èe]ge)[^:\n]{0,25}?)[ \t]*:[ \t]*(?P<valeur>[^\n]{3,80})$"
 )
 
 
-def nom_plausible(t: str, ignorer: set[str]) -> bool:
-    """Filtre strict pour les « personnes » trouvées par le NER : prénom + nom, en casse titre.
+# Sigles et mots en capitales qui ne sont pas des noms de famille
+MAJUSCULES_TECHNIQUES = {"peb", "tva", "htva", "tvac", "bce", "iban", "bic", "rgie", "codt", "nbn", "cstc", "wtcb", "epb",
+                         "pdf", "umax", "itaa", "ipcf", "iec", "spw", "pv", "sprl", "srl", "sa", "asbl", "nv", "bv"}
+_PRENOM = re.compile(r"[A-ZÀ-Ý][a-zà-ÿ'’]{2,}(?:-[A-ZÀ-Ý][a-zà-ÿ'’]{1,})*|[A-ZÀ-Ý]\.")
+_PARTICULE = re.compile(r"(?:de|du|van|von|der|den|le|la)")
+_NOM_MAJ = re.compile(r"[A-ZÀ-Ý]{3,}(?:-[A-ZÀ-Ý]{2,})*")
 
-    Écarte les mots techniques isolés (Plafond, Umax, Mortier…) et les doublons (« Maçonnerie Maçonnerie »).
+
+def nom_plausible(t: str, ignorer: set[str]) -> bool:
+    """Filtre strict pour les « personnes » trouvées par le NER : prénom + nom.
+
+    Accepte « Jean Dupont », « Marie-Claire Lambert » et « Thibault BUCHE » (nom de famille en capitales,
+    à condition qu'un prénom en casse titre l'accompagne). Écarte les mots techniques isolés (Plafond, Umax,
+    Mortier…), les sigles et les doublons (« Maçonnerie Maçonnerie »).
     """
     mots = t.split()
     if len(mots) < 2 or len(mots) > 4:
         return False
     if len({m.lower() for m in mots}) < len(mots):
         return False
+    prenoms = capitales = 0
     for m in mots:
         if m.lower() in ignorer:
             return False
-        if not re.fullmatch(r"[A-ZÀ-Ý][a-zà-ÿ'’\-]{2,}|[A-ZÀ-Ý]{1}\.|(?:de|du|van|von|der|den|le|la)", m):
+        if _PARTICULE.fullmatch(m):
+            continue
+        if _PRENOM.fullmatch(m):
+            prenoms += 1
+        elif _NOM_MAJ.fullmatch(m) and m.lower() not in MAJUSCULES_TECHNIQUES:
+            capitales += 1
+        else:
             return False
-    return True
+    return prenoms >= 1 and capitales <= 2
 
 
-TOUTES = ["EMAIL", "IBAN", "RRN", "TVA_BCE", "TEL", "PLAQUE", "DATE_NAISSANCE",
-          "ADRESSE", "CP_LOCALITE", "CADASTRE", "PROJET", "PERSONNE", "LIEU", "ORG"]
+TOUTES = ["EMAIL", "IBAN", "BIC", "COMMUNICATION", "RRN", "TVA_BCE", "TEL", "PLAQUE", "DATE_NAISSANCE",
+          "ADRESSE", "CP_LOCALITE", "CADASTRE", "PROJET", "AGREMENT", "PERSONNE", "LIEU", "ORG"]
 
 
 @dataclass
@@ -170,7 +218,7 @@ def detecter(texte: str, page: int, nlp, categories: set[str], garder: set[str],
             else:
                 val = m.group(1) if cat == "DATE_NAISSANCE" else m.group(0)
             # Une date (+ heure) d'impression n'est pas un numéro de téléphone
-            if cat == "TEL" and DATE_PREFIXE.match(val.strip()):
+            if cat == "TEL" and DATE_PREFIXE.match(val.strip()) and not CINQ_GROUPES.fullmatch(val.strip()):
                 continue
             ajouter(cat, val, "regex")
 

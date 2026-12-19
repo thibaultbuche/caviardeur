@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
+import sys
 import threading
 import urllib.parse
 import warnings
@@ -33,6 +35,52 @@ CATS_DEFAUT = [c for c in cv.TOUTES if c not in ("LIEU", "ORG")]
 TAILLE_MAX = 200 * 1024 * 1024
 ZOOM_APERCU = 2.0
 
+MOTS_MAX = 2000
+CATS_LISTE = ("nom", "adresse", "contact", "dossier", "autre")      # rangement de la liste permanente (affichage seulement)
+
+
+def dossier_donnees() -> Path:
+    """Dossier où la liste permanente est enregistrée (sur cet ordinateur uniquement)."""
+    perso = os.environ.get("CAVIARDEUR_DONNEES")
+    if perso:
+        return Path(perso)
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return base / "Caviardeur"
+
+
+def fichier_mots() -> Path:
+    return dossier_donnees() / "mots.json"
+
+
+def lire_mots() -> list[dict]:
+    """Liste permanente : [{"texte": ..., "cat": ...}] ; accepte aussi l'ancien format (simples chaînes)."""
+    try:
+        brut = json.loads(fichier_mots().read_text(encoding="utf-8"))
+        mots = brut["mots"] if isinstance(brut, dict) else brut
+        out = []
+        for x in mots:
+            texte, cat = (x.get("texte", ""), x.get("cat", "autre")) if isinstance(x, dict) else (x, "autre")
+            texte = " ".join(str(texte).split())
+            if 2 <= len(texte) <= 200:
+                out.append({"texte": texte, "cat": cat if cat in CATS_LISTE else "autre"})
+        return out[:MOTS_MAX]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def ecrire_mots(mots: list[dict]) -> None:
+    f = fichier_mots()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"mots": mots}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, f)       # écriture atomique : jamais de fichier à moitié écrit
+
+
 CSP = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
        "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -45,6 +93,7 @@ class Etat:
         self.verrou = threading.Lock()
         self.nlp = None
         self.ner_pret = threading.Event()
+        self.mots: list[dict] = lire_mots()       # liste permanente (partagée par tous les documents)
 
     def charger_ner(self):
         try:
@@ -75,7 +124,7 @@ def construire_items(doc, dets):
         else:
             introuvables.append(texte)
 
-    ordre = {c: i for i, c in enumerate(cv.TOUTES + ["MANUEL"])}
+    ordre = {c: i for i, c in enumerate(["LISTE"] + cv.TOUTES + ["MANUEL"])}
     items.sort(key=lambda it: (ordre.get(it["cat"], 99), it["pages"][0], it["texte"].lower()))
     for i, it in enumerate(items):
         it["id"] = f"i{i}"
@@ -88,8 +137,12 @@ def analyser_session(etat: Etat, s: dict) -> dict:
     doc = cv.ouvrir(s["octets"])
     try:
         dets, sans_texte = cv.analyser(doc, cats, nlp=etat.nlp)
-        for t in s["manuels"]:
-            dets.extend(cv.chercher_texte(doc, t))
+        for m in etat.mots:                                   # liste permanente
+            dets.extend(cv.chercher_texte(doc, m["texte"], "LISTE"))
+        deja = {m["texte"].casefold() for m in etat.mots}
+        for t in s["manuels"]:                                # ajouts propres à ce document
+            if t.casefold() not in deja:
+                dets.extend(cv.chercher_texte(doc, t))
         dets = cv.etendre(doc, dets)
         items, introuvables = construire_items(doc, dets)
         pages = [{"w": round(p.rect.width, 1), "h": round(p.rect.height, 1)} for p in doc]
@@ -188,11 +241,15 @@ class Handler(BaseHTTPRequestHandler):
             if s is None:
                 return
             n = int((q.get("n") or ["1"])[0])
+            try:
+                z = min(max(float((q.get("z") or [ZOOM_APERCU])[0]), 0.5), 4.0)     # netteté demandée par l'aperçu
+            except ValueError:
+                z = ZOOM_APERCU
             doc = cv.ouvrir(s["octets"])
             try:
                 if not 1 <= n <= len(doc):
                     return self._refus(404, "Page inexistante.")
-                png = doc[n - 1].get_pixmap(matrix=pymupdf.Matrix(ZOOM_APERCU, ZOOM_APERCU)).tobytes("png")
+                png = doc[n - 1].get_pixmap(matrix=pymupdf.Matrix(z, z)).tobytes("png")
             finally:
                 doc.close()
             self._entetes(200, "image/png", len(png))
@@ -245,6 +302,31 @@ class Handler(BaseHTTPRequestHandler):
                 etat.sessions.clear()
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return
+
+            if url.path == "/api/liste":
+                action = donnees.get("action", "lire")
+                cat = donnees.get("cat", "autre") if donnees.get("cat") in CATS_LISTE else "autre"
+                nouveaux = [m for m in (" ".join(p.split()) for p in str(donnees.get("texte", "")).splitlines())
+                            if 2 <= len(m) <= 200]
+                with etat.verrou:
+                    mots = list(etat.mots)
+                    if action == "ajouter":
+                        vus = {m["texte"].casefold() for m in mots}
+                        for t in nouveaux:
+                            if t.casefold() not in vus and len(mots) < MOTS_MAX:
+                                mots.append({"texte": t, "cat": cat}); vus.add(t.casefold())
+                    elif action == "retirer":
+                        sup = {t.casefold() for t in nouveaux}
+                        mots = [m for m in mots if m["texte"].casefold() not in sup]
+                    elif action != "lire":
+                        return self._refus(400, "Action inconnue.")
+                    if mots != etat.mots:
+                        try:
+                            ecrire_mots(mots)
+                        except OSError:
+                            return self._refus(500, "Impossible d'enregistrer la liste (dossier non accessible).")
+                        etat.mots = mots
+                return self._json({"mots": etat.mots, "fichier": str(fichier_mots())})
 
             s = self._session(donnees.get("sid", ""))
             if s is None:
