@@ -29,23 +29,27 @@ import pymupdf  # noqa: E402
 # --------------------------------------------------------------------------
 RUES = (
     r"rue|avenue|av\.|boulevard|bd|chauss[ée]e|chemin|route|place|impasse|allée|"
-    r"quai|square|clos|cour|passage|ruelle|sentier|drève|rempart|faubourg|"
-    r"straat|laan|weg|plein|steenweg|lei|dreef|gracht"
+    r"quai|square|clos|cour|passage|ruelle|sentier|drève|rempart|faubourg"
 )
+_NL_VOIES = r"(?:straat|laan|weg|plein|steenweg|dreef|gracht|singel|kade|lei)"
+_LOC = r"[A-ZÀ-Ý][\w'’\-]+(?:[ \-][A-ZÀ-Ý][\w'’\-]+)*"      # localité en casse titre
 
 # Téléphones : séparateurs usuels (espace, espace insécable, point, tiret, barre oblique), tous optionnels sauf mention
 _S = r"[ \u00a0\u202f.\-/]?"
 _SR = r"[ \u00a0\u202f.\-/]"
+_SN = r"(?:[ \u00a0\u202f.\-/]|\n(?=\d{2}))?"      # séparateur (y compris un retour à la ligne au milieu d'un numéro)
 TEL_RX = (
-    # international : +32 484 51 50 54, 0032 4 84 51 50 54
-    rf"(?<![\d+])(?:\+|00)32{_S}\(?0?\)?{_S}\d(?:{_S}\d{{2,3}}){{3,4}}"
+    # international belge : +32 484 51 50 54, +32 4 84 51 50 54, +32 81 55 00 10, 0032 …, (0) facultatif
+    rf"(?<![\d+])(?:\+|00)32{_SN}\(?0?\)?{_SN}\d(?:{_SN}\d){{7,8}}"
+    # autres pays : +33 6 12 34 56 78, +41 22 555 01 44, +1 212 555 0198
+    rf"|(?<![\d+])\+(?!32)[1-9]\d{{0,2}}(?:{_SN}\d){{7,11}}"
     # 5 groupes de 2 chiffres : 04.84.51.50.54 (mobile belge ou numéro français)
     rf"|(?<!\d)0\d(?:{_SR}\d{{2}}){{4}}"
     # mobile belge : 0484 51 50 54, 0484/51.50.54, 0484 515 054, 0484515054
     rf"|(?<!\d)04\d{{2}}{_S}\d{{2}}{_S}\d{{2}}{_S}\d{{2}}"
     rf"|(?<!\d)04\d{{2}}{_S}\d{{3}}{_S}\d{{3}}"
     # fixe belge : 04 224 12 34, (04) 224.12.34, 087/12.34.56
-    rf"|(?<!\d)\(?0\d{{1,2}}\)?{_S}\d{{2,3}}(?:{_S}\d{{2}}){{2}}"
+    rf"|(?<!\d)(?:\(0\d{{1,2}}\)|0\d{{1,2}}){_S}\d{{2,3}}(?:{_S}\d{{2}}){{2}}"
 )
 # Un numéro ne doit pas être coupé : aucun chiffre ne doit suivre (« 04.84.51.50 » + « .54 »)
 TEL_RX = rf"(?:{TEL_RX})(?![\d])(?![.\-/]\d)"
@@ -61,18 +65,28 @@ PATTERNS: dict[str, re.Pattern] = {
     # Plaque belge : 1-ABC-123 (actuelle), ABC-123 (ancienne)
     "PLAQUE": re.compile(r"\b[12]-[A-Z]{3}-\d{3}\b"),
     "DATE_NAISSANCE": re.compile(
-        r"(?:n[ée]e?\s+le|date\s+de\s+naissance\s*:?|geboren\s+op)\s*"
+        r"(?:n[ée]e?(?:[ \t]+à[ \t]+[A-ZÀ-Ý][\w'’\-]+(?:[ \-][A-ZÀ-Ý][\w'’\-]+)*)?\s+le|date\s+de\s+naissance\s*:?|geboren\s+op)\s*"
         r"(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}|\d{1,2}\s+\w+\s+\d{4})",
         re.I,
     ),
     # Adresse : « Rue de la Paix 12/B, 4000 Liège » (rue + n° + CP + localité optionnels)
     "ADRESSE": re.compile(
         rf"\b(?:{RUES})\s+(?:[\w'’.\-]+\s+){{0,5}}?[\w'’.\-]+,?\s+\d{{1,4}}\s?(?:[/\-]?\s?[A-Za-z]\b|/\d+|bte\s?\d+|bus\s?\d+)?"
+        rf"(?:,?\s*(?:bo[iî]te|bte|bus|apt|app|appt)\.?\s*\w{{1,4}})?"
         rf"(?:,?\s+\d{{4}}\s+[A-ZÀ-Ý][\w'’\-]+(?:[ \-][A-ZÀ-Ý][\w'’\-]+)*)?",
         re.I,
     ),
     # CP + localité sur la même ligne, localité en casse titre (évite « 7034 TVA » en fin d'IBAN)
-    "CP_LOCALITE": re.compile(r"(?<![\d.] )(?<!\d)\b[1-9]\d{3}[ \t]+[A-ZÀ-Ý][a-zà-ÿ][\wà-ÿ'’]*(?:[\-' ’][A-Za-zÀ-ÿ][\wà-ÿ'’]*)*"),
+    "CP_LOCALITE": re.compile(
+        r"(?<![\d.] )(?<!\d)\b[1-9]\d{3}[ \t]+[A-ZÀ-Ý][a-zà-ÿ]+(?![A-Za-zÀ-ÿ])"
+        r"(?:[\-' ’](?:[A-ZÀ-Ý][\wà-ÿ'’]*|(?:de|la|le|les|sur|en|lez|aux|du|des|d|l)(?![\wà-ÿ])))*"),
+    # N° + rue en tête (« 44 chaussée des Ateliers, 1300 Wavre », « 14 rue des Mésanges, boîte 3, 5000 Namur »)
+    "ADRESSE#numavant": re.compile(
+        rf"(?i:\b\d{{1,4}}(?:[ \t]?[A-Za-z]\b|/\d+)?,?[ \t]+(?:{RUES})[ \t]+(?:[\w'’.\-]+[ \t]+){{0,5}}?[\w'’.\-]+"
+        rf"(?:,[ \t]*(?:bo[iî]te|bte|bus|apt|app|appt)\.?[ \t]*\w{{1,4}})?,?[ \t]+)\d{{4}}[ \t]+{_LOC}"),
+    # Rues néerlandaises (mot composé) : « Kerkstraat 12, 9000 Gent »
+    "ADRESSE#nl": re.compile(
+        rf"\b[A-ZÀ-Ý][a-zà-ÿ'’\-]{{2,}}{_NL_VOIES}[ \t]+\d{{1,4}}[ \t]?[A-Za-z]?\b(?:,?[ \t]+\d{{4}}[ \t]+{_LOC})?"),
 
     # --- Mises en page de rapports PEB (étiquette et valeur sur des lignes distinctes) ---
     # Les clés « CATEGORIE#suffixe » permettent plusieurs motifs par catégorie ; groupe « v » = partie à masquer.
@@ -91,24 +105,62 @@ PATTERNS: dict[str, re.Pattern] = {
     # N° d'agrément PEB (« PEB-00000 »), puis tout numéro derrière « agrément », « ITAA », « IPCF », « matricule »…
     "AGREMENT": re.compile(r"\bPEB[\-_]\d{5,6}\b"),
     "AGREMENT#etiquette": re.compile(
-        r"(?i:\b(?:agr[ée]ment|agr[ée]ation|ITAA|IPCF|IEC|matricule|n[°o]\.?[ \t]+d['’]ordre)\b[^\n\d]{0,30}?)"
+        r"(?i:\b(?:agr[ée]ment|agr[ée]ation|ITAA|IPCF|n[°o]\.?[ \t]+d['’]ordre)\b[^\n\d]{0,30}?)"
         r"(?P<v>[A-Z]{1,6}[\-/ ]?\d[\d./\-]{2,12}|\d[\d./\- ]{3,14}\d)(?!\d)"),
+    "AGREMENT#certificat": re.compile(r"(?i:certificat[ \t]+PEB[ \t]+n[°o]\.?[ \t]*)(?P<v>\d[\d\-]{8,30}\d)"),
     # BIC / SWIFT : code belge reconnaissable seul (GEBABEBB…), ou n'importe quel code derrière « BIC » / « SWIFT »
     "BIC": re.compile(r"\b[A-Z]{4}BE[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b"),
     "BIC#etiquette": re.compile(r"(?i:\b(?:BIC|SWIFT)\b[ \t]*(?:code)?[ \t]*(?:n[°o]\.?)?[ \t]*:?[ \t]*)(?P<v>[A-Z0-9]{6,12})\b"),
     # Communication structurée belge : +++123/4567/89012+++ ou ***…***, nue, ou derrière « Communication : »
-    "COMMUNICATION": re.compile(r"(?:\+{3}|\*{3})[ \t]*\d{3}[ /.\-]?\d{4}[ /.\-]?\d{5}[ \t]*(?:\+{3}|\*{3})"),
+    "COMMUNICATION": re.compile(r"(?:\+{3}|\*{3})[ \t]*[\d/ .\-]{8,20}[ \t]*(?:\+{3}|\*{3})"),
     "COMMUNICATION#nue": re.compile(r"(?<![\d/])\d{3}/\d{4}/\d{5}(?![\d/])"),
     "COMMUNICATION#etiquette": re.compile(
         r"(?i:(?:communication(?:[ \t]+structur[ée]e)?|\bOGM\b|r[ée]f[ée]rence[ \t]+de[ \t]+paiement)[ \t]*(?::|n[°o]\.?)?[ \t]*)"
         r"(?P<v>\d{3}[ /.\-]?\d{4}[ /.\-]?\d{5}|\d{12})(?!\d)"),
+
+    # --- Adresses IP et adresses MAC ---
+    "IP": re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d]|\.\d)"),
+    "IP#mac": re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b"),
+
+    # --- Mots de passe, clés, jetons et codes d'accès ---
+    "SECRET": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    "SECRET#jwt": re.compile(r"\beyJ[\w\-]{8,}\.[\w\-]{8,}\.[\w\-]{8,}(?:\n[\w\-]{3,})?"),
+    "SECRET#etiquette": re.compile(
+        r"(?i:\b(?:mot[ \t]+de[ \t]+passe|password|passwd|mdp|secret|token|jeton|api[ _\-]?key|cl[ée][ \t]+(?:d['’]api|secr[èe]te|priv[ée]e))"
+        r"(?:[ \t]+(?:temp(?:oraire)?\.?|provisoire|initial))?[ \t]*\n?[ \t]*[:=][ \t]*\n?[ \t]*)(?P<v>[^\s,;)]{5,199}[^\s,;).])"),
+    "SECRET#code": re.compile(
+        r"(?i:\bcode[ \t]+(?:pin|secret|confidentiel|d['’]acc[èe]s|d['’]interphone|porte|alarme|wifi)\b[^\n\d]{0,40}?)(?P<v>#?\d{3,10})\b"),
+
+    # --- Numéros de client, contrat, police, dossier… (derrière leur intitulé) ---
+    "REFERENCE": re.compile(r"(?<![\d\-])\d{3}-\n?\d{7}-\n?\d{2}(?![\d\-])"),      # n° de carte d'identité belge
+    "REFERENCE#etiquette": re.compile(
+        r"(?i:\b(?:client|abonn[ée]|contrat|police|sinistre|dossier(?:[ \t]+patient)?|compte|membre|licence|permis(?:[ \t]+de[ \t]+conduire)?|"
+        r"facture|fiche|mandat|carte(?:[ \t]+d['’]identit[ée])?|badge|passeport|ch[âa]ssis|VIN|ONSS|INAMI|RIZIV|matricule|compteur|EAN|"
+        r"commande|[ée]l[èe]ve|patient|ticket|incident|identifiant|r[ée]f(?:[ée]rence)?|nos?[ \t]+r[ée]f)\b[^\d]{0,25}?)"
+        r"(?P<v>(?!\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\b)(?!\d{4}-\d{2}-\d{2}\b)"
+        r"(?:(?=[A-Z0-9\-/._]*[A-Z\-/_])(?=[A-Z0-9\-/._]*\d{2})[A-Z0-9][A-Z0-9\-/._]{3,30}[A-Z0-9]|\d{6,20}))"),
+    "REFERENCE#compte": re.compile(
+        r"(?i:\b(?:compte(?:[ \t]+(?:utilisateur|compromis|de[ \t]+service))?|login|utilisateur|user(?:name)?)[ \t]*:[ \t]*)"
+        r"(?P<v>[a-z][\w]*[._][\w.]{1,30})\b"),
+    "REFERENCE#vin": re.compile(
+        r"\b(?=[A-HJ-NPR-Z0-9]*\d[A-HJ-NPR-Z0-9]*\d[A-HJ-NPR-Z0-9]*\d)"
+        r"(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z][A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z][A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b"),
+
+    # --- Profils en ligne ---
+    "WEB": re.compile(r"(?i)\b(?:https?://)?(?:www\.)?(?:linkedin\.com/(?:in|pub|company)|facebook\.com|instagram\.com|twitter\.com|x\.com|github\.com|tiktok\.com/@)/[\w.\-%/@]{3,80}"),
+
+    # --- Nom de naissance : « née MARTIN » ---
+    "PERSONNE#nee": re.compile(r"(?i:\bn[ée]e[ \t]+)(?!(?i:le|à|en|au|vers|dans)\b)(?P<v>[A-ZÀ-Ý][\wà-ÿ'’\-]{2,})"),
+    # Lieu de naissance : « né à Gand »
+    "DATE_NAISSANCE#lieu": re.compile(r"(?i:\bn[ée]e?[ \t]+à[ \t]+)(?P<v>[A-ZÀ-Ý][\w'’\-]+(?:[ \-][A-ZÀ-Ý][\w'’\-]+)*)"),
 }
 
 # Mapping spaCy -> catégories (fr_core_news : PER, LOC, ORG, MISC)
 NER_LABELS = {"PER": "PERSONNE", "LOC": "LIEU", "ORG": "ORG"}
 
-TITRES = re.compile(r"\b(?:M\.|Mme|Mlle|Monsieur|Madame|Mademoiselle|Me|Maître|Dr|Pr)\s+"
-                    r"([A-ZÀ-Ý][\wà-ÿ'’\-]+(?:\s+[A-ZÀ-Ý][\wà-ÿ'’\-]+){0,3})")
+TITRES = re.compile(r"\b(?:M\.|(?i:Mme|Mlle|Monsieur|Madame|Mademoiselle|Docteur|Professeur|Inspecteur)\.?|"
+                    r"Me\.?|ME\.?|Ma[iî]tre|Dr\.?|DR\.?|Pr\.?|Prof\.?|Insp\.?|Cdt\.?)[ \t]+"
+                    r"([A-ZÀ-Ý][\wà-ÿ'’\-]+(?:[ \t]+[A-ZÀ-Ý][\wà-ÿ'’\-]+){0,3})")
 
 
 # Début de date (jj/mm/aa, jj.mm.aaaa…) : écarte les « faux téléphones » type 09/12/26 22:41
@@ -161,7 +213,8 @@ def nom_plausible(t: str, ignorer: set[str]) -> bool:
 
 
 TOUTES = ["EMAIL", "IBAN", "BIC", "COMMUNICATION", "RRN", "TVA_BCE", "TEL", "PLAQUE", "DATE_NAISSANCE",
-          "ADRESSE", "CP_LOCALITE", "CADASTRE", "PROJET", "AGREMENT", "PERSONNE", "LIEU", "ORG"]
+          "ADRESSE", "CP_LOCALITE", "CADASTRE", "PROJET", "AGREMENT", "REFERENCE", "SECRET", "IP", "WEB",
+          "PERSONNE", "LIEU", "ORG"]
 
 
 @dataclass
@@ -378,7 +431,15 @@ def etendre(doc, dets: list[Detection]) -> list[Detection]:
     """
     vus = {(d.page, d.categorie, d.texte) for d in dets}
     out = list(dets)
-    for cat, texte in {(d.categorie, d.texte) for d in dets}:
+    cibles = {(d.categorie, d.texte) for d in dets}
+    # Un nom apparaît souvent sous une autre forme : « DUPONT Jean-Luc », « H. Vandermeulen »
+    for cat, texte in list(cibles):
+        mots = texte.split()
+        if cat == "PERSONNE" and 2 <= len(mots) <= 3 and all(m[:1].isalpha() for m in mots):
+            for v in (" ".join(mots[-1:] + mots[:-1]), f"{mots[0][0]}. {mots[-1]}"):
+                if len(mots[-1]) >= 4:
+                    cibles.add((cat, v))
+    for cat, texte in cibles:
         if len(texte) < 5 or re.fullmatch(r"[\d\s.,/\-]+", texte):
             continue
         for page in doc:
