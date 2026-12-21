@@ -96,8 +96,22 @@ PATTERNS: dict[str, re.Pattern] = {
         r"Straat|Laan|Steenweg)[ \t]+[^\n]{3,70}$"),
     # Parcelle cadastrale : toute la ligne contenant « Section A / N°348A »
     "CADASTRE": re.compile(r"(?m)^[^\n]*\bSection[ \t]+[A-Z][ \t]*/[ \t]*N°[ \t]*\d+\w*[^\n]*$"),
+    # Formulaires PEB : « Nom » seul sur sa ligne, valeur à la ligne suivante, puis « Prénom Mélina »
+    "PERSONNE#nomligne": re.compile(
+        r"(?m)^[ \t]*Nom[ \t]*\n[ \t]*(?P<v>[A-ZÀ-Ý][\wà-ÿ'’\-]+(?:[ \t]+[A-ZÀ-Ý][\wà-ÿ'’\-]+){0,2})[ \t]*\n(?=[ \t]*Pr[ée]nom)"),
+    "PERSONNE#prenom": re.compile(
+        r"(?m)^[ \t]*Pr[ée]noms?[ \t]*:?[ \t]+(?P<v>[A-ZÀ-Ý][\wà-ÿ'’\-]+(?:[ \t]+[A-ZÀ-Ý][\wà-ÿ'’\-]+){0,2})[ \t]*$"),
+    # Références cadastrales : « GRACE-HOLLOGNE 2 DIV/A/72/T/3 » (division/section/numéro), derrière l'étiquette ou seules
+    "CADASTRE#ref": re.compile(
+        r"(?i:r[ée]f[ée]rences?[ \t]+cadastrales?[ \t]*:?[ \t]*\n?[ \t]*)(?P<v>[^\n]*\d[^\n]{0,60})"),
+    "CADASTRE#div": re.compile(r"\b[A-ZÀ-Ý][A-ZÀ-Ý\-' ]{2,40}?[ \t]*\d{0,2}[ \t]*DIV/[A-Z0-9]{1,3}(?:/[A-Z0-9]{1,6}){1,4}\b"),
+    # Capakey : 63023A0072/00T003 (INS + section + numéro), avec ou sans séparateurs
+    "CADASTRE#capakey": re.compile(r"\b\d{5}[A-Z]\d{4}[/_ ]?\d{2}[A-Z_]\d{3}\b"),
+    "CADASTRE#etiquette": re.compile(
+        r"(?i:\b(?:capakey|parcelle(?:[ \t]+cadastrale)?|n[°o]\.?[ \t]+cadastral|matrice[ \t]+cadastrale)[ \t]*(?:n[°o]\.?)?[ \t]*:[ \t]*)"
+        r"(?P<v>[^\n]*\d[^\n]{0,40})"),
     "CP_LOCALITE#cp": re.compile(r"(?i)Code[ \t]+Postal[ \t]*:?[ \t]*(?P<v>[1-9]\d{3})\b"),
-    "CP_LOCALITE#loc": re.compile(r"(?im)^Localit[ée][ \t]*(?::[ \t]*|\n[ \t]*)(?P<v>[^\n]{2,50})$"),
+    "CP_LOCALITE#loc": re.compile(r"(?im)^Localit[ée][ \t]*(?::[ \t]*|\n[ \t]*)(?!(?:Pays|T[ée]l[ée]phone|Fax|Courriel|E-?mail|Adresse|Code|Postal|Nom|Pr[ée]nom|Ville|Belgique)\b)(?P<v>[^\n]{2,50})$"),
     # Nom de projet de type « 29-CHEVIGNE_HUMBLET » (numéro + patronyme en majuscules)
     "PROJET": re.compile(r"\b\d{1,4}-[A-ZÀ-Ý]{3,}(?:[_\-][A-ZÀ-Ý]{2,})+\b"),
 
