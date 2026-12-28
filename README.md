@@ -1,0 +1,8 @@
+- 100 % local
+- Le texte est supprimé du fichier, pas seulement recouvert. Annotations, signets, métadonnées et contenus cachés sont aussi nettoyés.
+- Détection automatique : noms, adresses, téléphones, e-mails, compte bancaire, registre national, adresses IP, etc.
+- Contrôle total : chaque détection se coche ou se décoche, vous pouvez ajouter un texte à masquer partout ou dessiner une zone à la main.
+- Ma liste : liste de mots permanente, classée par rubriques, appliquée à chaque PDF.
+- Aperçu confortable : défilement continu, zoom (boutons, Ctrl + molette), vue de toutes les pages.
+- Application de bureau : fenêtre native, installateur Windows et .dmg Mac, sans navigateur.
+- Créé sur base de formulaires belges (communications structurées, TVA/BCE, plaques, capakey, ITAA/IPCF)
